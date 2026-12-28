@@ -131,16 +131,65 @@ lemma differentiableAt_mgf (ht : t ∈ interior (integrableExpSet X μ)) :
 lemma differentiableOn_mgf : DifferentiableOn ℝ (mgf X μ) (interior (integrableExpSet X μ)) :=
   fun _ hx ↦ (differentiableAt_mgf hx).differentiableWithinAt
 
--- todo: this should be extended to `integrableExpSet X μ`, not only its interior
-lemma continuousOn_mgf : ContinuousOn (mgf X μ) (interior (integrableExpSet X μ)) :=
-  differentiableOn_mgf.continuousOn
+lemma continuousOn_mgf : ContinuousOn (mgf X μ) (integrableExpSet X μ) := by
+  /- If g: I -> R is continuous on all open subintervals of an interval I, then g is continuous -/
+  have cont_if_cont_on_subintervals {I : Set ℝ} [hI : Set.OrdConnected I] {g : I → ℝ} (h : ∀ a : I, ∀ b : I, ContinuousOn g (Set.Icc a b)) : Continuous g
+              := by rw [continuous_iff_continuousAt]
+                    intro t
+                    obtain ⟨a, b, _, hmem, _⟩
+                      := exists_Icc_mem_subset_of_mem_nhds (univ_mem : Set.univ ∈ 𝓝 t)
+                    exact (h a b).continuousAt hmem
+  /- If s ∈ (a,b) and x ∈ ℝ, then (s x ≤ s a) or (s x ≤ s b) -/
+  have mul_le_mul_or_mul_le_mul_of_mem_Icc {a b s : ℝ} (hs : s ∈ Set.Icc a b) (x : ℝ) : s * x ≤ a * x ∨ s * x ≤ b * x
+    := by rcases le_total x 0 with hx | hx
+          · exact Or.inl (mul_le_mul_of_nonpos_right hs.1 hx)
+          · exact Or.inr (mul_le_mul_of_nonneg_right hs.2 hx)
+  let  D := integrableExpSet X μ
+  have D_is_interval : Set.OrdConnected D := convex_integrableExpSet.ordConnected
+  let f := D.domRestrict (mgf X μ)
+  rw [continuousOn_iff_continuous_domRestrict]
+  change Continuous f
+  /- For all a,b ∈ D, f is continuous on (a,b) -/
+  have f_cont_on_subintervals : ∀ a : D, ∀ b : D, ContinuousOn f (Set.Icc a b) := by
+      intro a b
+      set J := Set.Icc a b
+      let F (t : D) (ω : Ω) := exp ( (t : ℝ) * X ω )
+      let g ( ω : Ω ) := F a ω + F b ω
+      have hmeas : ∀ t ∈ J, AEStronglyMeasurable (fun ω ↦ F t ω) μ := by
+        intro t _
+        apply Integrable.aestronglyMeasurable
+        exact t.property
+      have hcont : ∀ᵐ (ω : Ω) ∂μ, ContinuousOn (fun t ↦ F t ω) J := by
+        apply Eventually.of_forall
+        intro ω
+        fun_prop
+      have hdom : ∀ t ∈ J, ∀ᵐ (ω : Ω) ∂μ, |F t ω| ≤ g ω := by
+        have hbound (t : D) (ht : t ∈ J) (x : ℝ) : |exp (t * x)| ≤ exp (a * x) + exp (b * x) := by
+          rw [abs_of_nonneg (exp_nonneg _)]
+          have hexp : exp (t * x) ≤ exp (a * x) ∨ exp (t * x) ≤ exp (b * x) := by
+            rw [exp_le_exp, exp_le_exp]
+            exact mul_le_mul_or_mul_le_mul_of_mem_Icc ht x
+          exact (le_max_iff.mpr hexp).trans
+              (max_le_add_of_nonneg (exp_nonneg _) (exp_nonneg _))
+        intro t ht
+        apply Eventually.of_forall
+        intro ω
+        exact hbound t ht (X ω)
+      have hint : Integrable g μ := Integrable.add a.property b.property
+      refine continuousOn_of_dominated (F     := F)
+                                       (bound := g)
+                                       (s     := J)
+                                       hmeas
+                                       hdom
+                                       hint
+                                       hcont
+  exact cont_if_cont_on_subintervals f_cont_on_subintervals
 
 lemma continuous_mgf (h : ∀ t, Integrable (fun ω ↦ exp (t * X ω)) μ) :
     Continuous (mgf X μ) := by
   rw [← continuousOn_univ]
   convert continuousOn_mgf
   symm
-  rw [interior_eq_univ]
   ext t
   simpa using! h t
 
